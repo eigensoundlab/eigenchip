@@ -358,6 +358,10 @@ class PageTests(unittest.TestCase):
             html = f.read()
         for ref in re.findall(r'(?:src|href)="([^"#:]+)"', html):
             self.assertTrue(os.path.isfile(os.path.join(WEB, ref.split("?")[0])), ref)
+        # the citation file, which Zenodo reads at a release, names this version
+        with open(os.path.join(ROOT, "CITATION.cff"), encoding="utf-8") as f:
+            cff = f.read()
+        self.assertEqual(re.findall(r"(?m)^version: (.+)$", cff), [__version__])
         # scripts and styles carry the version, so a browser never pairs an old script with a new page
         self.assertEqual(re.findall(r'app\.(?:js|css)\?v=([0-9.]+)"', html), [__version__, __version__])
         with open(os.path.join(WEB, "app.js"), encoding="utf-8") as f:

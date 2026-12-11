@@ -13,7 +13,7 @@ Daniel Sandner ([ORCID 0000-0002-1041-814X](https://orcid.org/0000-0002-1041-814
 **Try it in the browser: <https://eigensoundlab.github.io/eigenchip/>** - nothing to
 install, and your files stay on your computer.
 
-Status: early (0.11.0). It reads MIDI files and, by transcribing them, sound files (WAV,
+Status: early (0.16.1). It reads MIDI files and, by transcribing them, sound files (WAV,
 Ogg, MP3, FLAC, M4A...); has three arrangers that reduce and one that expands (a tune
 kept, the other voices written anew from the harmony) and four transcription
 baselines, finds drums, follows the tune through a recording and sorts the other notes into lines, and describes risers, falls,
@@ -358,7 +358,8 @@ real synthesizer.
 
 ## Citing
 
-See [CITATION.cff](CITATION.cff). A DOI will be added when a release is archived.
+See [CITATION.cff](CITATION.cff). Releases are archived on Zenodo, which gives each one a
+DOI; it will be written here after the first archived release.
 
 ## Licence
 

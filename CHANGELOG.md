@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.16.1 - 2026-12-11
+
+Ready to be archived.
+
+- `CITATION.cff` names this version and describes what the toolkit does now (it still
+  said 0.11.0); a test keeps its version the same as the package's. Zenodo reads this
+  file when a release is made on GitHub.
+- The README's status line names the current version.
+- Checked against CLIo 3.8.0: its song synthesizer and composer are unchanged since
+  2.2.2, so the copy the page plays with (`web/vendor/clio`) is still CLIo's own, file
+  for file.
+
 ## 0.16.0 - 2026-11-17
 
 A voice is switched on or off at once.
