@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.16.1 - 2026-12-11
+## 0.16.1 - 2026-12-12
 
 Ready to be archived.
 
