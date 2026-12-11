@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.17.0 - 2026-12-12
+
+Soundtracks: a source kept with everything made of it, and a pool of songs for a game.
+
+- **A soundtrack is a folder** (`eigenchip/soundtrack.py`, `eigenchip soundtrack ...`).
+  Every piece has a folder of its own: the source (a tune as text, a MIDI file or a
+  sound file) and beside it each version made of it - the CLIo song and how it sounds.
+  `soundtrack.json` records how each version was made, so it can be made again.
+  This serves a composing or experiment project as much as a game: versions of one
+  source are heard side by side.
+- **Make, choose, make again.** `make` writes a version with the settings of the page
+  (style, mood or genre, form, key, chords, the tune's sound, voices...); `choose` says
+  which version stands for the piece; `make --again` makes every version anew as it was
+  made before, after the source has changed.
+- **The pool.** `pool` writes `music.json` with the chosen version of every piece - the
+  file CLIo and its editor read. `pool --into a/game` adds the songs to a game's own
+  `music.json`: what the game has under the same name is left alone unless `--replace`,
+  and no other file of the game is touched.
+- **A game's music in its context.** `uses a/game` lists every song of a game with its
+  length and the places that play it (scenes, levels, monsters, the title...), the
+  places where music is generated, songs nothing uses, and names that are used but
+  missing; `--check` fails on a missing one, for a project's own tests. Places are found
+  by the game's own files, without a list of kinds, so later CLIo versions are covered.
+- **Checks.** `check` says in plain words what is not in order: a missing source or
+  song file, a version older than its source, a song CLIo would refuse.
+- Cite all versions by DOI 10.5281/zenodo.25108305 (README, `CITATION.cff`).
+
+Tried on CLIo 3.8.0's demo games (derelict, rootless, depths) for the context, and on a
+copy of one for the pool. Not yet in the page; a MIDI keyboard is still to come.
+
 ## 0.16.1 - 2026-12-12
 
 Ready to be archived.

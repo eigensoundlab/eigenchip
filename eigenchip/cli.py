@@ -12,6 +12,16 @@ are transcribed first, which needs NumPy (and ffmpeg for anything but WAV):
 
     eigenchip transcribe song.ogg -o song.mid [--transcriber nmf] [--tempo 96]
     eigenchip convert song.mp3 -o song.json --tempo 96
+
+A soundtrack is a folder of pieces, each kept as its source with the versions made of it
+(``eigenchip/soundtrack.py``); its ``music.json`` is the pool a CLIo game takes songs from:
+
+    eigenchip soundtrack new my-soundtrack
+    eigenchip soundtrack add my-soundtrack theme --tune "c4 d4 e4 c4 | e4 f4 g4:2" --tempo 96
+    eigenchip soundtrack make my-soundtrack theme --style rock
+    eigenchip soundtrack list my-soundtrack
+    eigenchip soundtrack pool my-soundtrack [--into path/to/game]
+    eigenchip soundtrack uses path/to/game
 """
 from __future__ import annotations
 
@@ -161,6 +171,79 @@ def cmd_render(args):
     return 0
 
 
+def _time(sec):
+    return "  -  " if sec is None else "%d:%02d" % (int(sec) // 60, int(sec) % 60)
+
+
+def cmd_soundtrack(args):
+    from .soundtrack import Soundtrack, uses
+    do = args.action
+    if do == "uses":
+        found = uses(args.folder)
+        print("%-22s %-6s %s" % ("song", "length", "played in"))
+        for name, row in found["songs"].items():
+            print("%-22s %-6s %s%s" % (name[:22], _time(row["seconds"]), "; ".join(row["where"]) or "(nowhere)",
+                                        "   [generated: %s]" % row["generated"] if row["generated"] else ""))
+        for where in found["generated"]:
+            print("%-22s %-6s %s" % ("(generated)", "", where))
+        for name, places in found["missing"].items():
+            print("missing: '%s' is not in music.json, but is named in %s" % (name, "; ".join(places)))
+        if found["unused"]:
+            print("not used anywhere: " + ", ".join(found["unused"]))
+        return 1 if args.check and found["missing"] else 0
+    if do == "new":
+        st = Soundtrack(args.folder, create=True, title=args.title)
+        print("%s: a soundtrack with %d pieces" % (st.path, len(st.data["songs"])))
+        return 0
+    st = Soundtrack(args.folder)
+    if do == "add":
+        meter = None
+        if args.meter:
+            num, _, den = args.meter.partition("/")
+            meter = (int(num), int(den or 4))
+        entry = st.add(args.name, file=args.file, text=args.tune, title=args.title, tempo=args.tempo, meter=meter)
+        print("added %s (%s) as songs/%s/%s" % (args.name, entry["title"], args.name, entry["source"]))
+    elif do == "make":
+        names = [args.name] if args.name != "all" else list(st.data["songs"])
+        for name in names if args.again else []:
+            print("%s: made again - %s" % (name, ", ".join(st.again(name, not args.no_wav, args.clio)) or "it has no versions"))
+        for name in [] if args.again else names:
+            version, facts = st.render(name, args.version, wav=not args.no_wav, clio_home=args.clio,
+                                       arranger=args.arranger, voices=args.voices, style=args.style, chords=args.chords,
+                                       form=args.form, ending=args.ending, key=args.key, lead=args.lead, chip=args.chip)
+            print("%s/%s: %s, %s%s" % (name, version, _time(facts["seconds"]), ", ".join(facts["voices"]),
+                                       "" if facts["wav"] or args.no_wav else
+                                       "  (no sound file: CLIo's synthesizer was not found; give --clio)"))
+    elif do == "choose":
+        st.choose(args.name, args.version)
+        print("%s: '%s' goes into the pool" % (args.name, args.version))
+    elif do == "remove":
+        st.remove(args.name, args.version)
+        print("removed %s%s" % (args.name, "/" + args.version if args.version else ""))
+    elif do == "list":
+        print("%s - %d pieces" % (st.data.get("title", ""), len(st.data["songs"])))
+        for row in st.overview():
+            print("%s  (%s, from %s)" % (row["name"], row["title"], row["source"]))
+            for v in row["versions"]:
+                print("  %s %-20s %s  %-10s %s%s" % (
+                    "*" if v["version"] == row["chosen"] else " ", v["version"][:20], _time(v["seconds"]),
+                    v.get("key") or "", ", ".join(v["voices"]), "   needs " + v["needs"] if v.get("needs") else ""))
+        print("* goes into the pool (music.json)")
+    elif do == "pool":
+        path, added, replaced, kept = st.write_pool(args.into, args.replace)
+        print("%s: %d added, %d replaced" % (path, len(added), len(replaced)))
+        if kept:
+            print("left as they were (the game has its own; --replace overwrites): " + ", ".join(kept))
+    if do in ("list", "check", "pool"):
+        problems = st.problems()
+        for problem in problems:
+            print("check: " + problem)
+        if do == "check":
+            print("%d pieces, %s" % (len(st.data["songs"]), "%d to look at" % len(problems) if problems else "all in order"))
+            return 1 if problems else 0
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="eigenchip", description="Reduce music to a few chip voices.")
     ap.add_argument("--version", action="version", version="eigenchip %s" % __version__)
@@ -228,10 +311,48 @@ def main(argv=None):
     p.add_argument("--loops", type=int, default=1)
     p.set_defaults(fn=cmd_render)
 
+    p = sub.add_parser("soundtrack", help="a folder of pieces with their versions, and the pool of songs for a game")
+    p.add_argument("action", choices=("new", "add", "make", "choose", "remove", "list", "check", "pool", "uses"),
+                   help="new: begin one; add: a piece from a file or a tune; make: a version of a piece (or of 'all'); "
+                        "choose: the version that goes into the pool; list; check; pool: write music.json; "
+                        "uses: where a CLIo game plays its songs (the folder is the game's)")
+    p.add_argument("folder", help="the soundtrack's folder (for 'uses': a game's folder)")
+    p.add_argument("name", nargs="?", help="the piece: its name in music.json")
+    p.add_argument("version", nargs="?", help="a name for the version (default: the style or the arranger)")
+    p.add_argument("--file", help="add: a tune as text (.tune), a MIDI file or a sound file")
+    p.add_argument("--tune", help="add: the tune itself, such as \"c4 d4 e4 c4 | e4 f4 g4:2\"")
+    p.add_argument("--title")
+    p.add_argument("--tempo", type=float)
+    p.add_argument("--meter", help="such as 3/4")
+    from .arrangers.common import LEADS
+    p.add_argument("--arranger", choices=sorted(ARRANGERS), help="make: default expand for a tune, else %s" % DEFAULT)
+    p.add_argument("--voices", type=int, choices=range(1, MAX_VOICES + 1), metavar="N")
+    p.add_argument("--style", help="make: a style, a mood or a genre, such as march, dark, rock, ambient")
+    p.add_argument("--chords", help="make: chords such as \"C | G | Am F\"")
+    p.add_argument("--form", help="make: such as \"A A B A\" or \"(A) A B- A+\"")
+    p.add_argument("--key", help="make: such as Am or \"E phrygian\"")
+    p.add_argument("--lead", choices=sorted(LEADS), help="make: the sound of the tune")
+    p.add_argument("--ending", action="store_true", help="make: a closing bar; the song is played once")
+    p.add_argument("--chip", action="store_true", help="make: a genre on the plain chip instruments")
+    p.add_argument("--again", action="store_true",
+                   help="make: every version anew as it was made before (after the source has changed)")
+    p.add_argument("--no-wav", action="store_true", help="make: the song only, no sound file")
+    p.add_argument("--clio", help="make: a CLIo checkout whose synthesizer makes the sound (or set CLIO_HOME)")
+    p.add_argument("--into", help="pool: a game's folder; its music.json gets the songs it does not have")
+    p.add_argument("--replace", action="store_true", help="pool: also overwrite songs the game has under the same name")
+    p.add_argument("--check", action="store_true", help="uses: fail when a place names a song that is not there")
+    p.set_defaults(fn=cmd_soundtrack)
+
     args = ap.parse_args(argv)
     if not getattr(args, "fn", None):
         ap.print_help()
         return 0
+    if args.command == "soundtrack" and args.action in ("add", "make", "choose") and not args.name:
+        ap.error("soundtrack %s needs the name of a piece" % args.action)
+    if args.command == "soundtrack" and args.action == "choose" and not args.version:
+        ap.error("soundtrack choose needs the version")
+    if args.command == "soundtrack" and args.action == "remove" and not args.name:
+        ap.error("soundtrack remove needs the name of a piece")
     try:
         return args.fn(args)
     except (OSError, ValueError) as e:

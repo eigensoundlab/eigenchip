@@ -9,7 +9,7 @@ authors:
 doi: 10.5281/zenodo.25108305
 repository-code: "https://github.com/eigensoundlab/eigenchip"
 license: Apache-2.0
-version: 0.16.1
+version: 0.17.0
 date-released: "2026-12-12"
 keywords:
   - music information retrieval

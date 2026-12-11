@@ -13,7 +13,7 @@ Daniel Sandner ([ORCID 0000-0002-1041-814X](https://orcid.org/0000-0002-1041-814
 **Try it in the browser: <https://eigensoundlab.github.io/eigenchip/>** - nothing to
 install, and your files stay on your computer.
 
-Status: early (0.16.1). It reads MIDI files and, by transcribing them, sound files (WAV,
+Status: early (0.17.0). It reads MIDI files and, by transcribing them, sound files (WAV,
 Ogg, MP3, FLAC, M4A...); has three arrangers that reduce and one that expands (a tune
 kept, the other voices written anew from the harmony) and four transcription
 baselines, finds drums, follows the tune through a recording and sorts the other notes into lines, and describes risers, falls,
@@ -213,6 +213,51 @@ On the page the tune can be given another sound (*Tune played*: soft, flute, str
 clarinet, oboe, horn, trumpet, bells),
 any voice can be switched off - and is then left out of the song and the sound you take
 away, so a backing without its tune is two clicks - and there is a dark mode.
+
+## Soundtracks: sources, their versions, and a pool for a game
+
+A soundtrack is a folder in which every piece keeps its source beside the versions made
+of it, so they can be heard side by side and made again:
+
+```
+my-soundtrack/
+    soundtrack.json             what is here, and how each version was made
+    songs/theme/source.tune     the source: a tune, a MIDI file or a sound file
+    songs/theme/rock.json       a version: a CLIo song ...
+    songs/theme/rock.wav        ... and how it sounds
+    songs/theme/ambient.json    another version of the same source
+    music.json                  the pool: the chosen version of every piece
+```
+
+```
+eigenchip soundtrack new my-soundtrack
+eigenchip soundtrack add my-soundtrack theme --tune "e4 e4 f4 g4 | g4 f4 e4 d4" --tempo 104
+eigenchip soundtrack add my-soundtrack round --file corpus/frere_jacques.mid
+eigenchip soundtrack make my-soundtrack theme --style rock
+eigenchip soundtrack make my-soundtrack theme long --style ambient --form "(A) A A+"
+eigenchip soundtrack choose my-soundtrack theme long
+eigenchip soundtrack list my-soundtrack
+eigenchip soundtrack check my-soundtrack
+eigenchip soundtrack make my-soundtrack all --again     # after a source has changed
+eigenchip soundtrack pool my-soundtrack                 # writes music.json
+```
+
+`music.json` is the file [CLIo](https://github.com/eryxgames/CLIo) and its editor read.
+`pool --into path/to/game` adds the songs to a game's own `music.json`; songs the game
+already has under the same name stay unless you add `--replace`, and nothing else in the
+game is changed - which song a scene plays is set in CLIo's editor.
+
+To see a game's music in its context:
+
+```
+eigenchip soundtrack uses path/to/game [--check]
+```
+
+lists every song with its length and where it is played, the places with generated
+music, songs nothing uses and names that are used but missing (`--check` then fails).
+
+The sound files are made with CLIo's synthesizer: the copy in this repository, or a CLIo
+checkout given with `--clio` or `CLIO_HOME`. From Python: `eigenchip.soundtrack.Soundtrack`.
 
 ## What has been found so far
 

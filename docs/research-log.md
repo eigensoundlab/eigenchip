@@ -3,6 +3,29 @@
 Dated notes on what was tried and what it showed. Newest first. Keep entries short; the
 numbers live in `RESULTS.md` and in the history of that file.
 
+## 2026-12-12 - soundtracks: the source with what was made of it
+
+**The need.** Two uses asked for the same thing. A game needs a pool of songs its editor
+can take from; a composing or experiment project needs each source kept with its
+renderings, as our own listening tests were (several versions of one tune, side by
+side). Both are a folder with one folder for every piece.
+
+**What was decided.** eigenchip makes the pool and does not set which song a scene
+plays: that stays with CLIo's editor. Into a game it writes `music.json` only, and by
+default only adds. The record of how a version was made (`soundtrack.json`) holds the
+settings and a digest of the source, so "older than its source" can be said and a
+version made again.
+
+**Context without a schema.** Where a game plays a song is found by walking its files
+for keys with "music" in them (`music`, `title_music`, `battle_music`), named by the
+nearest name around. On CLIo 3.8.0's demo games this finds scenes, levels, stages,
+sims, skirmishes, monsters, characters and the title; derelict's `powered` is found in
+an item and a scene. A kind of place that names its music otherwise would be missed;
+none is known.
+
+**Not done.** The page has no soundtrack view yet; a MIDI keyboard is not read yet.
+Nobody has listened to a soundtrack made this way as a whole.
+
 ## 2026-11-17 - why a voice came bars late, and CLIo 2.2.2
 
 **Asked**: "why eigenchip app reacts with bars delay when a layer is turned on or off
