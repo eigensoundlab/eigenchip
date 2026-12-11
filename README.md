@@ -358,8 +358,9 @@ real synthesizer.
 
 ## Citing
 
-See [CITATION.cff](CITATION.cff). Releases are archived on Zenodo, which gives each one a
-DOI; it will be written here after the first archived release.
+See [CITATION.cff](CITATION.cff). Releases are archived on Zenodo. To cite all versions, use
+the DOI [10.5281/zenodo.25108305](https://doi.org/10.5281/zenodo.25108305), which always
+leads to the latest; each release also has a DOI of its own there.
 
 ## Licence
 
