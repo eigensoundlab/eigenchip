@@ -256,6 +256,11 @@ eigenchip soundtrack uses path/to/game [--check]
 lists every song with its length and where it is played, the places with generated
 music, songs nothing uses and names that are used but missing (`--check` then fails).
 
+The page has the same as its Soundtrack part: open a folder (Chrome and Edge write every
+change into it; other browsers keep the soundtrack in the page and hand it over as a
+zip), keep what is playing as a version, play versions side by side, choose, make again,
+and look at a game's folder to see its songs where they are played.
+
 The sound files are made with CLIo's synthesizer: the copy in this repository, or a CLIo
 checkout given with `--clio` or `CLIO_HOME`. From Python: `eigenchip.soundtrack.Soundtrack`.
 

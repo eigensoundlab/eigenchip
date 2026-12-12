@@ -25,10 +25,25 @@ Soundtracks: a source kept with everything made of it, and a pool of songs for a
   by the game's own files, without a list of kinds, so later CLIo versions are covered.
 - **Checks.** `check` says in plain words what is not in order: a missing source or
   song file, a version older than its source, a song CLIo would refuse.
+- **In the page.** A Soundtrack part below the scores. *Open a folder* opens a soundtrack;
+  in Chrome and Edge an empty folder becomes a new one and every change is written into
+  the folder as you go. Elsewhere a soundtrack is kept in the page and taken away as a
+  zip. *Keep this version* keeps what is playing - its source and the song exactly as it
+  sounds, without the voices that are switched off - under a name. Every version can be
+  played, chosen for the pool or removed; a piece can be opened again above, changed,
+  and its versions made again. *Look at a game's folder* shows a game's songs where they
+  are played, and *Add the pool to this game* writes its `music.json` (or downloads it).
+- **A MIDI keyboard's touch.** How hard a key is struck is kept as the loudness of the
+  note: paler on the roll when softer, written as `c4@3` in the tune's text, and softer
+  in the song. Stepping in notes and recording in time both keep it; the computer's keys
+  give the usual level. (`read_notes` takes a fourth item, `write_tune` writes `@`.)
+- A version made without some voices (`mute`) is made again without them.
 - Cite all versions by DOI 10.5281/zenodo.25108305 (README, `CITATION.cff`).
 
 Tried on CLIo 3.8.0's demo games (derelict, rootless, depths) for the context, and on a
-copy of one for the pool. Not yet in the page; a MIDI keyboard is still to come.
+copy of one for the pool. The page was tried in headless Chromium, the folder with the
+browser's private file system standing in for a real one, the keyboard with a stand-in
+device: no real folder picker, no real MIDI keyboard, no other browser yet.
 
 ## 0.16.1 - 2026-12-12
 

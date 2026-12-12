@@ -362,6 +362,17 @@ class PageTests(unittest.TestCase):
         with open(os.path.join(ROOT, "CITATION.cff"), encoding="utf-8") as f:
             cff = f.read()
         self.assertEqual(re.findall(r"(?m)^version: (.+)$", cff), [__version__])
+        # the soundtrack: its controls are in the page, and the engine knows its commands
+        for control in ("st-folder", "st-new", "st-zip", "st-pool", "st-keep", "st-name", "st-version", "st-list",
+                        "st-game", "st-into", "st-replace", "st-game-view"):
+            self.assertIn('id="%s"' % control, html)
+        with open(os.path.join(WEB, "worker.js"), encoding="utf-8") as f:
+            engine = f.read()
+        with open(os.path.join(WEB, "app.js"), encoding="utf-8") as f:
+            script = f.read()
+        asked = set(re.findall(r'"(st_[a-z]+)"', script))
+        self.assertEqual(asked, set(re.findall(r'name == "(st_[a-z]+)"', engine)))
+        self.assertGreaterEqual(asked, {"st_new", "st_load", "st_keep", "st_again", "st_choose", "st_remove", "st_uses", "st_into"})
         # scripts and styles carry the version, so a browser never pairs an old script with a new page
         self.assertEqual(re.findall(r'app\.(?:js|css)\?v=([0-9.]+)"', html), [__version__, __version__])
         with open(os.path.join(WEB, "app.js"), encoding="utf-8") as f:

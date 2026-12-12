@@ -83,15 +83,25 @@ def bar_beats(meter):
     return meter[0] * 4.0 / meter[1]
 
 
+LEVEL = 7                   # how loud a note is when nothing says so: the level of ``@7``
+
+
+def level_of(vel):
+    """The level 0 to 9 (as after ``@`` in the text) of a note struck with ``vel``, 0 to 127."""
+    return max(0, min(9, int(round((vel - 30) / 10.0))))
+
+
 def read_notes(notes, tempo=100.0, meter=(4, 4), title="A tune", sections=None):
     """The Score of a tune given as ``(start, length, pitch)`` in beats: what a piano roll or a keyboard hands over.
+    A fourth item is how loud the note is, 0 to 9 as after ``@`` in the text: how hard a key was struck.
     ``sections`` are the bars (counted from 0) at which a new part begins."""
     out = []
-    for start, length, pitch in notes or []:
-        start, length, pitch = float(start), float(length), int(pitch)
-        if start < 0 or length <= 0 or not 12 <= pitch <= 119:
+    for note in notes or []:
+        start, length, pitch = float(note[0]), float(note[1]), int(note[2])
+        level = LEVEL if len(note) < 4 or note[3] is None else int(note[3])
+        if start < 0 or length <= 0 or not 12 <= pitch <= 119 or not 0 <= level <= 9:
             raise ValueError("A note of the tune is out of range (start %s, length %s, pitch %s)." % (start, length, pitch))
-        out.append(Note(start, length, pitch, 100, 0, 0))
+        out.append(Note(start, length, pitch, 30 + 10 * level, 0, 0))
     if not out:
         raise ValueError("There are no notes in the tune yet.")
     out.sort(key=lambda n: (n.start, n.pitch))
@@ -182,5 +192,6 @@ def write_tune(score):
         length = max(n.dur for n in groups[start])
         length = max(0.25, round((min(length, until - start) if until is not None else length) * 4) / 4.0)
         names = [pitch_name(n.pitch).lower() for n in sorted(groups[start], key=lambda n: n.pitch)]
-        put(names[0] if len(names) == 1 else "[%s]" % " ".join(names), length)
+        level = level_of(max(n.vel for n in groups[start]))
+        put((names[0] if len(names) == 1 else "[%s]" % " ".join(names)) + ("" if level == LEVEL else "@%d" % level), length)
     return " ".join(tokens).rstrip(" |")

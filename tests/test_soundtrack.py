@@ -144,6 +144,69 @@ class SoundtrackTests(unittest.TestCase):
                                               "monsters: The King (battle music) - generated, battle, seed 3"])
         self.assertEqual((found["missing"], found["unused"]), ({"lost": ["scenes: Pit"]}, ["spare"]))
 
+    def test_what_a_session_holds_is_kept_as_it_is(self):
+        import zipfile
+        from eigenchip.app import Session
+        st, session = self.st, Session()
+        session.open_tune(TUNE, 96, (4, 4), "Ode")
+        settings = {"arranger": "expand", "voices": 4, "style": "rock", "form": "A B A"}
+        view = session.arrange(**settings)
+        version, facts = st.keep(session, "ode", found_key=view["key"], **settings)
+        self.assertEqual((version, facts["key"], facts["settings"]), ("rock", "C major", settings))
+        self.assertEqual(st.song("ode"), dict(session.song, title="Ode"))               # the song itself, not one made anew
+        self.assertEqual(st.data["songs"]["ode"]["tempo"], 96.0)
+        with open(st.source("ode"), encoding="utf-8") as f:
+            self.assertIn("||", f.read())                                                # the tune with its two parts
+        self.assertEqual(st.problems(), [])
+        # another version of the same tune: the source stays, and a version without its tune leaves the lead out
+        view = session.arrange(arranger="expand", style="ambient")
+        version, facts = st.keep(session, "ode", "backing", mute=["lead"], arranger="expand", style="ambient")
+        self.assertEqual((version, "lead" in facts["voices"], st.problems()), ("backing", False, []))
+        self.assertEqual(st.again("ode", wav=False), ["rock", "backing"])                # both can be made again from the record
+        self.assertNotIn("lead", st.song("ode", "backing")["instruments"])               # ... still without its tune
+        # a MIDI file is kept as its notes
+        with open(ROUND, "rb") as f:
+            session.open_midi(f.read(), "Round")
+        session.arrange("roles", 3)
+        st.keep(session, "round", arranger="roles", voices=3)
+        self.assertEqual((st.data["songs"]["round"]["source"], st.problems()), ("source.mid", []))
+        self.assertEqual(st.again("round", wav=False), ["roles"])
+        with self.assertRaisesRegex(ValueError, "Arrange the piece first"):
+            st.keep(Session(), "nothing")
+        # the files, and all of them in one zip
+        st.write_pool()
+        files = st.files()
+        self.assertEqual(list(files), ["music.json", "songs/ode/backing.json", "songs/ode/rock.json", "songs/ode/source.tune",
+                                       "songs/round/roles.json", "songs/round/source.mid", "soundtrack.json"])
+        import io
+        with zipfile.ZipFile(io.BytesIO(st.archive())) as z:
+            self.assertEqual(sorted(z.namelist()), sorted("trial/" + f for f in files))
+        view = st.view()
+        self.assertEqual((view["title"], [p["name"] for p in view["pieces"]], view["problems"], view["files"]),
+                         ("Trial", ["ode", "round"], [], files))
+
+    def test_how_hard_a_key_was_struck_is_kept(self):
+        from eigenchip.app import Session
+        from eigenchip.readers.tune import read_notes, read_tune, write_tune
+        played = [(0, 1, 60, 2), (1, 1, 64), (2, 1, 67, 9), (3, 1, 72, None)]         # from a keyboard: soft, usual, hard, usual
+        score = read_notes(played, 120)
+        self.assertEqual([n.vel for n in score.notes], [50, 100, 120, 100])
+        text = write_tune(score)
+        self.assertEqual(text, "c4@2 e4 g4@9 c5")
+        self.assertEqual([n.vel for n in read_tune(text).notes], [50, 100, 120, 100])  # and the text says the same
+        with self.assertRaisesRegex(ValueError, "out of range"):
+            read_notes([(0, 1, 60, 12)])
+        session = Session()
+        session.open_tune(notes=played, tempo=120)
+        view = session.arrange("expand", 4)
+        self.assertEqual(view["written"], [[0.0, 1.0, 60, 2], [1.0, 1.0, 64], [2.0, 1.0, 67, 9], [3.0, 1.0, 72]])
+        lead = session.song["patterns"]["A"]["lead"].split()
+        self.assertIn("@", lead[0])                                                    # the soft note is softer in the song
+        self.assertNotIn("@", lead[2])                                                 # the hardest is at full level
+        self.st.keep(session, "played", arranger="expand", voices=4)                   # ... and in the soundtrack's source
+        with open(self.st.source("played"), encoding="utf-8") as f:
+            self.assertEqual(f.read().strip(), text)
+
     def test_the_command_line(self):
         def run(*argv):
             out = io.StringIO()

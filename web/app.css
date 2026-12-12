@@ -199,3 +199,33 @@ footer p { max-width: 46rem; }
 .editbar select option { color: #111; }
 .editbar kbd { font: 0.8em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; border: 1px solid var(--screen-dim); border-radius: 3px; padding: 0 0.25em; }
 .roll.editing #notes { cursor: crosshair; touch-action: none; }
+
+/* soundtrack: pieces with their versions, and a game's music */
+.soundtrack { margin-top: 2.2rem; padding-top: 1.2rem; border-top: 2px solid var(--ink); }
+.soundtrack h2 { margin: 0 0 0.35rem; font-size: 1.05rem; font-weight: 750; font-stretch: 112%; }
+.soundtrack h3 { margin: 1.6rem 0 0.4rem; font-size: 0.95rem; font-weight: 700; }
+.soundtrack > .hint { margin: 0 0 0.7rem; max-width: 46rem; }
+.soundtrack code { font: 0.85em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.st-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.45rem 0.7rem; margin: 0.5rem 0; }
+.st-row label { display: inline-flex; gap: 0.4rem; align-items: baseline; }
+.st-row input[type="text"] { width: 9rem; text-align: left; }
+.st-row .go { margin-left: 0; }
+.st-row #st-keep-hint { flex-basis: 100%; }
+.st-piece { margin-top: 0.9rem; padding: 0.7rem 0.9rem; background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; }
+.st-piece header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.8rem; }
+.st-piece header b { font-weight: 750; }
+.st-piece header .hint { margin-right: auto; }
+.st-piece button.quiet { padding: 0.12rem 0.6rem; font-size: 0.88rem; }
+.st-versions { list-style: none; margin: 0.5rem 0 0; padding: 0; }
+.st-versions li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.9rem; padding: 0.35rem 0; border-top: 1px solid var(--rule); }
+.st-versions label { display: inline-flex; gap: 0.45rem; align-items: baseline; min-width: 11rem; font-weight: 650; cursor: pointer; }
+.st-versions .len { font-variant-numeric: tabular-nums; }
+.st-versions .hint { flex: 1 1 14rem; }
+.st-versions button[aria-pressed="true"] { background: var(--ink); color: var(--on-ink); }
+.st-problems { margin: 0.8rem 0 0; padding-left: 1.2rem; color: var(--bad); font-weight: 600; }
+table.plain tbody tr { cursor: default; }
+table.plain tbody tr:hover { background: none; }
+table.plain th, table.plain td { text-align: left; white-space: normal; vertical-align: top; }
+table.plain td:nth-child(2) { white-space: nowrap; }
+table.plain td.none { color: var(--ink-2); }
+.hint.bad { color: var(--bad); font-weight: 600; }

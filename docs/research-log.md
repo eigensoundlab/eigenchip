@@ -23,7 +23,28 @@ sims, skirmishes, monsters, characters and the title; derelict's `powered` is fo
 an item and a scene. A kind of place that names its music otherwise would be missed;
 none is known.
 
-**Not done.** The page has no soundtrack view yet; a MIDI keyboard is not read yet.
+**In the page.** The soundtrack lives in the engine's own file system; the page holds
+a copy of every file, so an engine that was stopped and started anew is given it again,
+and writes what changed into the real folder where the browser has
+`showDirectoryPicker` (Chrome, Edge). Elsewhere: a folder is read through a file field,
+and the whole is taken away as a zip. "Keep this version" stores the song as it sounds,
+not one made anew from the source - for a recording the two would differ - and records
+the settings and the muted voices so that it can be made again.
+
+**The keyboard.** It was already read (notes, and in time); what was lost was touch.
+A MIDI velocity v becomes the level round((v - 30) / 10), 1 to 9 - the inverse of what
+the tune's `@` means - so 100 is the usual level 7 and nothing changes for notes
+without touch. In the song the lead's levels are relative: the hardest note is full.
+
+**Checked** in headless Chromium: begin in a folder, keep three versions of two
+pieces, choose, play, open again, change the source (versions reported older), make
+again, remove, engine restarted, a game looked at and given the pool, reload and
+reopen; without the picker: zip, pool, reopened through the file field. A stand-in MIDI
+device: stepped notes at velocities 40, 100, 127, 64 gave levels 1, 7, 9, 3 and a tune
+`c4@1 e4 g4@9 c5@3`; recorded in time, three notes on the beat with their levels.
+
+**Not done.** No real folder picker, MIDI keyboard or other browser was tried. A
+version's settings are not put back into the page's controls when a piece is opened.
 Nobody has listened to a soundtrack made this way as a whole.
 
 ## 2026-11-17 - why a voice came bars late, and CLIo 2.2.2

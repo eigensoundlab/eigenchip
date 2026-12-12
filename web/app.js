@@ -175,6 +175,7 @@ async function stopEngine() {
   status("Stopped. Getting the engine ready again…");
   try {
     await startEngine();
+    await stRestore();
     status("Stopped. Ready again.");
   } catch (err) {
     status("The engine could not restart: " + err.message, true);
@@ -331,10 +332,12 @@ async function convert(arrangeOnly) {
     }
     progress(null);
     status("Arranging…");
-    state.view = await ask("arrange", { arranger: $("arranger").value, voices: Number($("voices").value),
+    const how = { arranger: $("arranger").value, voices: Number($("voices").value),
       expression: $("expression").value, style: $("style").value || "plain", chords: state.chords,
       form: state.source.tune ? state.form : null, ending: $("ending").checked, key: state.key || null,
-      lead: $("lead-sound").value || null, chip: $("chip").checked });
+      lead: $("lead-sound").value || null, chip: $("chip").checked };
+    state.view = await ask("arrange", how);
+    state.arranged = how;                                   // what a soundtrack records, to make the version again
     show();
     status("Making the chip sound…");
     await sound();
@@ -530,6 +533,7 @@ const pct = (x) => Math.round(x * 100) + "%";
 
 function show() {
   const v = state.view, f = state.facts;
+  $("st-keep-row").hidden = !st.open;
   $("empty").hidden = true;
   $("legend").hidden = false;
   $("findings").hidden = false;
@@ -757,8 +761,10 @@ function draw() {
   }
   if ((v.effects || []).length && layerOn("effects")) drawEffects(c, v, g, px);
   if (edit.on) {
-    edit.notes.forEach(([s, d, p], i) => {
+    edit.notes.forEach(([s, d, p, level], i) => {
+      c.globalAlpha = 0.4 + 0.6 * Math.min(1, (level === undefined ? LEVEL : level) / LEVEL);      // a softer note is paler
       note(s, d, p, css("--lead"), "Tune");
+      c.globalAlpha = 1;
       if (i === edit.sel) { c.strokeStyle = "#fff"; c.lineWidth = 1.5; c.strokeRect(s * px + 1, y(p) + 1, Math.max(2, d * px - 2.5), rowH - 2); }
     });
     c.fillStyle = css("--go");                              // where the next played note goes
@@ -900,6 +906,7 @@ async function toggle() {
   const p = players[active()];
   if (!p.src) return;
   if (!p.paused) { stop(); return; }
+  stStop();
   if (musicTime() >= total() - 0.05) p.currentTime = Math.max(0, lead(active()));
   try {
     await p.play();
@@ -936,6 +943,380 @@ function save(name, blob) {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
+
+// ---------------------------------------------------------------------- soundtrack
+// A folder of pieces, each with its source and the versions made of it (eigenchip/soundtrack.py).  It lives in
+// the engine; this page holds a copy of every file (so that an engine that was stopped can be given it again),
+// and writes changes into the folder itself where the browser lets a page do that.
+const st = { open: false, view: null, files: new Map(), digests: {}, dir: null, unsaved: false, working: false,
+  audio: new Audio(), url: null, playing: "", game: null };
+const canPick = typeof window.showDirectoryPicker === "function";
+const NAME = /^[a-z0-9][a-z0-9_]*$/;
+const pretty = (name) => name.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+const inSoundtrack = (path) => path === "soundtrack.json" || path === "music.json" || path.startsWith("songs/");
+const inGame = (path) => !path.includes("/") && /\.json$/i.test(path);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+
+function stSay(text, bad, where) {
+  const e = $(where || "st-where");
+  e.textContent = text;
+  e.classList.toggle("bad", !!bad);
+}
+
+async function readFolder(dir, wanted, prefix, into) {     // the wanted files of a folder the browser handed over
+  for await (const [name, handle] of dir.entries()) {
+    if (name.startsWith(".")) continue;
+    const path = prefix + name;
+    if (handle.kind === "file") {
+      if (wanted(path)) into.set(path, new Uint8Array(await (await handle.getFile()).arrayBuffer()));
+    } else if (wanted(path + "/")) await readFolder(handle, wanted, path + "/", into);
+  }
+  return into;
+}
+
+async function readPicked(files, wanted) {                  // ... and of one chosen through a file field
+  const out = new Map();
+  for (const file of files) {
+    const path = (file.webkitRelativePath || file.name).split("/").slice(1).join("/") || file.name;
+    if (wanted(path)) out.set(path, new Uint8Array(await file.arrayBuffer()));
+  }
+  return out;
+}
+
+async function putAll(root, files) {
+  await ask("st_clear", { root });
+  for (const [path, bytes] of files) await ask("st_put", { root, path }, bytes);
+}
+
+async function within(dir, path, create) {
+  const parts = path.split("/");
+  for (const part of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(part, { create });
+  return [dir, parts[parts.length - 1]];
+}
+
+async function writeInto(dir, path, bytes) {
+  const [folder, name] = await within(dir, path, true);
+  const out = await (await folder.getFileHandle(name, { create: true })).createWritable();
+  await out.write(bytes);
+  await out.close();
+}
+
+async function stChanged(view, what) {                      // the engine changed the soundtrack: follow it here and on the disk
+  const before = st.digests;
+  const gone = Object.keys(before).filter((path) => !(path in view.files));
+  const fresh = Object.keys(view.files).filter((path) => before[path] !== view.files[path]);
+  for (const path of fresh) st.files.set(path, await ask("st_file", { root: "st", path }));
+  for (const path of gone) st.files.delete(path);
+  st.view = view;
+  st.digests = view.files;
+  st.open = true;
+  if (st.dir && fresh.length + gone.length) {
+    try {
+      for (const path of fresh) await writeInto(st.dir, path, st.files.get(path));
+      for (const path of gone) {
+        try { const [folder, name] = await within(st.dir, path, false); await folder.removeEntry(name); } catch (err) { /* gone already */ }
+      }
+      const left = new Set(view.pieces.map((p) => p.name));
+      for (const name of new Set(gone.filter((p) => p.startsWith("songs/")).map((p) => p.split("/")[1]))) {
+        if (!left.has(name)) try { await (await st.dir.getDirectoryHandle("songs")).removeEntry(name, { recursive: true }); } catch (err) { /* gone already */ }
+      }
+      what = (what ? what + " " : "") + "Saved in the folder.";
+    } catch (err) {
+      st.unsaved = true;
+      stShow();
+      return stSay(`It could not be written into the folder (${err.message}). Download the zip to keep it.`, true);
+    }
+  } else if (fresh.length + gone.length) st.unsaved = true;
+  stShow(what);
+}
+
+function stShow(what) {
+  const v = st.view;
+  $("st-zip").hidden = $("st-pool").hidden = !st.open;
+  $("st-keep-row").hidden = !(st.open && state.view);
+  $("st-into").hidden = $("st-replace-box").hidden = !(st.open && st.game);
+  if (!st.open) return;
+  const n = v.pieces.length;
+  stSay(`${v.title}: ${n} piece${n === 1 ? "" : "s"}, ${st.dir ? "in the folder " + st.dir.name : "kept in this page"}.`
+    + (what ? " " + what : "") + (!st.dir && st.unsaved ? " Download the zip to keep the changes." : ""));
+  const list = $("st-list");
+  list.textContent = "";
+  for (const piece of v.pieces) {
+    const box = el("article", "st-piece"), head = el("header");
+    const kind = /\.tune$/.test(piece.source) ? "a tune" : /\.(mid|midi|smf)$/.test(piece.source) ? "notes (MIDI)" : "a sound file";
+    head.append(el("b", "", piece.title), el("span", "hint", `${piece.name} · from ${kind}`));
+    const open = el("button", "quiet", "Open it"), again = el("button", "quiet", "Make all again"), drop = el("button", "quiet", "Remove");
+    open.title = "Open the source above, to change it or to make another version of it.";
+    again.title = "Make every version anew as it was made before: after the source has changed.";
+    open.addEventListener("click", () => stTake(piece));
+    again.addEventListener("click", () => stDo("st_again", { name: piece.name }, `${piece.title}: made again.`));
+    drop.addEventListener("click", () => {
+      if (confirm(`Remove ${piece.title} with its source and all ${piece.versions.length} versions? This cannot be undone.`)) stDo("st_remove", { name: piece.name }, `${piece.title} removed.`);
+    });
+    again.disabled = !piece.versions.length;
+    head.append(open, again, drop);
+    const versions = el("ul", "st-versions");
+    for (const ver of piece.versions) {
+      const row = el("li"), label = el("label"), pick = el("input"), play = el("button", "quiet", "Play"), out = el("button", "quiet", "Remove");
+      pick.type = "radio";
+      pick.name = "st-chosen-" + piece.name;
+      pick.checked = ver.version === piece.chosen;
+      pick.title = "The version that goes into the pool, music.json";
+      pick.addEventListener("change", () => stDo("st_choose", { name: piece.name, version: ver.version }, `${piece.title}: ${ver.version} goes into the pool.`));
+      label.append(pick, ver.version + (pick.checked ? " (in the pool)" : ""));
+      play.setAttribute("aria-pressed", String(st.playing === piece.name + "/" + ver.version));
+      play.dataset.id = piece.name + "/" + ver.version;
+      if (st.playing === play.dataset.id) play.textContent = "Stop";
+      play.addEventListener("click", () => stPlay(piece.name, ver.version));
+      out.addEventListener("click", () => stDo("st_remove", { name: piece.name, version: ver.version }, `${piece.title}: ${ver.version} removed.`));
+      row.append(label, el("span", "len", mmss(ver.seconds)),
+        el("span", "hint", [ver.key, ver.voices.join(", "), ver.needs ? "needs " + ver.needs : ""].filter(Boolean).join(" · ")), play, out);
+      versions.append(row);
+    }
+    if (!piece.versions.length) versions.append(el("li", "hint", "Nothing has been made of it yet: open it, arrange it, and keep a version."));
+    box.append(head, versions);
+    list.append(box);
+  }
+  const problems = $("st-problems");
+  problems.textContent = "";
+  for (const text of v.problems) problems.append(el("li", "", text));
+  problems.hidden = !v.problems.length;
+}
+
+async function stDo(cmd, payload, what) {
+  if (st.working) return;
+  if (state.busy) return stSay("Still working on the piece above. Try again in a moment.", true);
+  st.working = true;
+  stSay("Working…");
+  try {
+    await stChanged(await ask(cmd, payload), what);
+  } catch (err) {
+    stShow();
+    stSay(err.message, true);
+  } finally {
+    st.working = false;
+  }
+}
+
+async function stOpenWith(files, dir, name) {
+  if (!state.engine) return stSay("The engine is still starting. Try again in a moment.", true);
+  if (st.working) return;
+  st.working = true;
+  stStop();
+  stSay("Opening…");
+  try {
+    const begun = !files.has("soundtrack.json");
+    if (begun && !dir) throw new Error("That folder is not a soundtrack: it has no soundtrack.json. Begin a new one instead.");
+    let view;
+    if (begun) {
+      view = await ask("st_new", { title: pretty(name) });
+      st.files = new Map();
+      st.digests = {};
+    } else {
+      await putAll("st", files);
+      view = await ask("st_load", {});
+      st.files = files;
+      st.digests = view.files;
+    }
+    st.dir = dir;
+    st.unsaved = false;
+    await stChanged(view, begun ? "A new soundtrack begins in this folder." : "");
+  } catch (err) {
+    stSay(err.message, true);
+  } finally {
+    st.working = false;
+  }
+}
+
+async function stFolder() {
+  if (!canPick) return $("st-input").click();
+  let dir;
+  try {
+    dir = await window.showDirectoryPicker({ mode: "readwrite", id: "eigenchip-soundtrack" });
+  } catch (err) {
+    return;                                                 // the choice was given up
+  }
+  stOpenWith(await readFolder(dir, inSoundtrack, "", new Map()), dir, dir.name);
+}
+
+async function stNew() {
+  if (!state.engine) return stSay("The engine is still starting. Try again in a moment.", true);
+  if (st.open && st.unsaved && !st.dir && !confirm("The soundtrack in this page has changes that were not downloaded. Begin a new one all the same?")) return;
+  stStop();
+  st.files = new Map();
+  st.digests = {};
+  st.dir = null;
+  st.unsaved = false;
+  await stDo("st_new", { title: "Soundtrack" }, "A new soundtrack.");
+}
+
+function stSettings() {                                     // how the piece above was arranged, as the soundtrack records it
+  const a = state.arranged;
+  if (!a) return {};
+  return a.arranger === "expand" ? a : { arranger: a.arranger, voices: a.voices, expression: a.expression, lead: a.lead };
+}
+
+async function stKeep() {
+  if (!st.open || !state.view) return;
+  const name = $("st-name").value.trim(), version = $("st-version").value.trim();
+  if (!NAME.test(name)) return stSay("Give the piece a name of small letters, digits and _: it is the song's name in music.json.", true);
+  const isNew = !st.view.pieces.some((p) => p.name === name);
+  await stDo("st_keep", { name, version, title: isNew && state.source && state.source.tune ? pretty(name) : null,
+    settings: stSettings(), mute: muted(), key: state.view.key || null }, `Kept as a version of ${name}.`);
+  $("st-version").value = "";
+}
+
+function stStop() {
+  st.audio.pause();
+  if (st.url) URL.revokeObjectURL(st.url);
+  st.url = null;
+  st.playing = "";
+  for (const b of document.querySelectorAll('#st-list button[aria-pressed="true"]')) { b.setAttribute("aria-pressed", "false"); b.textContent = "Play"; }
+}
+
+function stPlay(piece, version) {
+  const id = piece + "/" + version, was = st.playing;
+  stStop();
+  if (was === id) return;
+  const bytes = st.files.get(`songs/${piece}/${version}.wav`);
+  if (!bytes) return stSay("That version has no sound file yet. “Make all again” gives it one.", true);
+  stop();
+  st.url = URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
+  st.audio.src = st.url;
+  st.playing = id;
+  st.audio.play().catch((err) => { stStop(); stSay("The browser would not play the sound: " + err.message, true); });
+  const button = document.querySelector(`#st-list button[data-id="${id}"]`);
+  if (button) { button.setAttribute("aria-pressed", "true"); button.textContent = "Stop"; }
+}
+
+function stTake(piece) {                                    // a piece's source, opened above
+  if (state.busy) return stSay("Still working on the piece above. Try again in a moment.", true);
+  const bytes = st.files.get(`songs/${piece.name}/${piece.source}`);
+  if (!bytes) return stSay("Its source is missing.", true);
+  stStop();
+  if (edit.on) setEditing(false);
+  $("st-name").value = piece.name;
+  if (/\.tune$/.test(piece.source)) {
+    $("tune").value = new TextDecoder().decode(bytes).trim();
+    if (piece.tempo) $("tune-tempo").value = String(piece.tempo);
+    const meter = (piece.meter || []).join("/");
+    if ([...$("tune-meter").options].some((o) => o.value === meter)) $("tune-meter").value = meter;
+    $("sketch").hidden = false;
+    $("write").setAttribute("aria-expanded", "true");
+    state.form = null;
+    state.key = "";
+    useTune();
+  } else {
+    chooseFile(new File([bytes], piece.name + piece.source.replace(/^source/, "")));
+    convert(false);
+  }
+  $("drop").scrollIntoView();
+}
+
+async function stRestore() {                                // the engine was started anew: give it the folders again
+  if (st.open) { await putAll("st", st.files); await ask("st_load", {}); }
+  if (st.game) await putAll("game", st.game.files);
+}
+
+// ... and a game's music, where it is played
+async function gameOpenWith(files, dir, name) {
+  if (!state.engine) return stSay("The engine is still starting. Try again in a moment.", true, "st-game-where");
+  stSay("Reading…", false, "st-game-where");
+  try {
+    await putAll("game", files);
+    st.game = { dir, name, files };
+    await gameShow();
+  } catch (err) {
+    stSay(err.message, true, "st-game-where");
+  }
+}
+
+async function gameShow(what) {
+  const u = await ask("st_uses", {}), body = $("st-game-view").querySelector("tbody");
+  const names = Object.keys(u.songs);
+  body.textContent = "";
+  const line = (song, length, where, none) => {
+    const tr = el("tr");
+    tr.append(el("td", "", song), el("td", "", length), el("td", none ? "none" : "", where));
+    body.append(tr);
+  };
+  for (const name of names) {
+    const s = u.songs[name];
+    line(s.title && s.title !== name ? `${name} (${s.title})` : name, s.seconds === null ? "generated: " + (s.generated || "") : mmss(s.seconds),
+      s.where.join("; ") || "nowhere", !s.where.length);
+  }
+  for (const where of u.generated) line("(generated on the spot)", "", where);
+  $("st-game-view").hidden = !body.children.length;
+  const problems = $("st-game-problems");
+  problems.textContent = "";
+  for (const [name, places] of Object.entries(u.missing)) problems.append(el("li", "", `“${name}” is not in music.json, but is named in ${places.join("; ")}`));
+  problems.hidden = !problems.children.length;
+  stSay(`${st.game.name}: ${names.length} song${names.length === 1 ? "" : "s"} in music.json`
+    + (u.unused.length ? `, ${u.unused.length} of them used nowhere` : "") + "." + (what ? " " + what : ""), false, "st-game-where");
+  stShow();
+}
+
+async function gameFolder() {
+  if (!canPick) return $("st-game-input").click();
+  let dir;
+  try {
+    dir = await window.showDirectoryPicker({ mode: "read", id: "eigenchip-game" });
+  } catch (err) {
+    return;
+  }
+  gameOpenWith(await readFolder(dir, inGame, "", new Map()), dir, dir.name);
+}
+
+async function gameInto() {
+  if (!st.open || !st.game || st.working) return;
+  st.working = true;
+  try {
+    const r = await ask("st_into", { replace: $("st-replace").checked });
+    const bytes = await ask("st_file", { root: "game", path: "music.json" });
+    st.game.files.set("music.json", bytes);
+    let where = "The new music.json was downloaded: put it into the game's folder.";
+    try {
+      if (!st.game.dir || (await st.game.dir.requestPermission({ mode: "readwrite" })) !== "granted") throw new Error("no folder to write into");
+      await writeInto(st.game.dir, "music.json", bytes);
+      where = "Written into the game's music.json.";
+    } catch (err) {
+      save("music.json", new Blob([bytes], { type: "application/json" }));
+    }
+    await gameShow(`${r.added.length} added, ${r.replaced.length} replaced` + (r.kept.length ? `; left as they were: ${r.kept.join(", ")}` : "") + ". " + where);
+  } catch (err) {
+    stSay(err.message, true, "st-game-where");
+  } finally {
+    st.working = false;
+  }
+}
+
+st.audio.addEventListener("ended", stStop);
+$("st-folder").addEventListener("click", stFolder);
+$("st-input").addEventListener("change", async (e) => {
+  const files = [...e.target.files];
+  if (files.length) stOpenWith(await readPicked(files, inSoundtrack), null, (files[0].webkitRelativePath || "soundtrack").split("/")[0]);
+  e.target.value = "";
+});
+$("st-new").addEventListener("click", stNew);
+$("st-zip").addEventListener("click", async () => {
+  try {
+    save((st.view.title || "soundtrack").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") + ".zip", new Blob([await ask("st_zip", {})], { type: "application/zip" }));
+    st.unsaved = false;
+    stShow("Downloaded.");
+  } catch (err) {
+    stSay(err.message, true);
+  }
+});
+$("st-pool").addEventListener("click", () => save("music.json", new Blob([st.files.get("music.json") || "{}"], { type: "application/json" })));
+$("st-keep").addEventListener("click", stKeep);
+for (const id of ["st-name", "st-version"]) $(id).addEventListener("keydown", (e) => { if (e.key === "Enter") stKeep(); });
+$("st-game").addEventListener("click", gameFolder);
+$("st-game-input").addEventListener("change", async (e) => {
+  const files = [...e.target.files];
+  if (files.length) gameOpenWith(await readPicked(files, inGame), null, (files[0].webkitRelativePath || "game").split("/")[0]);
+  e.target.value = "";
+});
+$("st-into").addEventListener("click", gameInto);
 
 // ---------------------------------------------------------------------- wiring
 $("pick").addEventListener("click", () => $("file").click());
@@ -1032,13 +1413,13 @@ function blankView() {                                      // a roll with nothi
     instruments: [], offset: 0 };
 }
 
-function beep(pitch) {                                      // the note under the finger, at once
+function beep(pitch, level) {                               // the note under the finger, at once - and as loud as it was struck
   try {
     edit.audio = edit.audio || new (window.AudioContext || window.webkitAudioContext)();
     const ctx = edit.audio, osc = ctx.createOscillator(), gain = ctx.createGain();
     osc.type = "square";
     osc.frequency.value = 440 * Math.pow(2, (pitch - 69) / 12);
-    gain.gain.setValueAtTime(0.07, ctx.currentTime);
+    gain.gain.setValueAtTime(0.07 * Math.pow((level || LEVEL) / LEVEL, 1.5), ctx.currentTime);
     gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.22);
     osc.connect(gain).connect(ctx.destination);
     osc.start();
@@ -1057,7 +1438,7 @@ async function applyTune() {
   if (state.busy) return commit();
   if (!edit.notes.length) return status("The roll is empty. Click on it to add a note, or play one.");
   const { tempo, meter } = tuneMeta();
-  const notes = edit.notes.map(([s, d, p]) => [s / 4, d / 4, p]);
+  const notes = edit.notes.map(([s, d, p, level]) => noteOf(s / 4, d / 4, p, level));
   const sections = [...edit.sections];
   state.source = { id: "tune:" + JSON.stringify([notes, sections, tempo, meter]), name: "A tune", tune: { notes, sections, tempo, meter }, midi: true };
   $("example").value = "";
@@ -1074,7 +1455,8 @@ function fromView() {                                       // the tune as the e
   const own = state.source && state.source.tune && v.written;          // as it was written, not as its form plays it
   const k = own ? 4 : 4 / v.steps_per_beat;
   const lead = own ? v.written : ((v.voices.find((x) => x.role === "lead") || v.voices[0] || {}).notes || []);
-  return lead.map(([s, d, p]) => [Math.round(s * k), Math.max(1, Math.round(d * k)), p]).sort((a, b) => a[0] - b[0] || a[2] - b[2]);
+  return lead.map(([s, d, p, level]) => noteOf(Math.round(s * k), Math.max(1, Math.round(d * k)), p, own ? level : undefined))
+    .sort((a, b) => a[0] - b[0] || a[2] - b[2]);
 }
 
 function setEditing(on, heard) {                            // ``heard``: notes to begin with, from a hummed tune
@@ -1202,11 +1584,16 @@ function noteAt(step, pitch) {
 
 const snapped = (step) => Math.floor(step / edit.length) * edit.length;
 
-function playNote(pitch) {                                  // a key was pressed, here or on a MIDI keyboard: write it down
+const LEVEL = 7;                                            // how loud a note is when nothing says so
+// how hard a key of a MIDI keyboard was struck (1 to 127), as a level 1 to 9; the computer's keys have no touch
+const levelOf = (velocity) => (velocity ? Math.max(1, Math.min(9, Math.round((velocity - 30) / 10))) : LEVEL);
+const noteOf = (start, length, pitch, level) => (level === undefined || level === null || level === LEVEL ? [start, length, pitch] : [start, length, pitch, level]);
+
+function playNote(pitch, velocity) {                        // a key was pressed, here or on a MIDI keyboard: write it down
   if (!edit.on || pitch < 12 || pitch > 119) return;
-  if (rec.on) return keyDown(pitch);
-  beep(pitch);
-  edit.notes.push([edit.cursor, edit.length, pitch]);
+  if (rec.on) return keyDown(pitch, velocity);
+  beep(pitch, levelOf(velocity));
+  edit.notes.push(noteOf(edit.cursor, edit.length, pitch, levelOf(velocity)));
   edit.sel = edit.notes.length - 1;
   edit.cursor += edit.length;
   commit();
@@ -1236,11 +1623,11 @@ function record(on) {
     rec.on = false;
     const grid = Number($("snap").value), late = (edit.audio.outputLatency || 0) + (edit.audio.baseLatency || 0);
     let count = 0;
-    for (const [down, up, pitch] of rec.notes) {
+    for (const [down, up, pitch, level] of rec.notes) {
       const at = ((down - late - rec.t0) / rec.beat) * 4;                 // in sixteenths from the first beat
       if (at < -grid / 2) continue;                                       // played while it was being counted in
       const start = Math.max(0, Math.round(at / grid) * grid);
-      edit.notes.push([rec.from + start, Math.max(grid, Math.round((((up - down) / rec.beat) * 4) / grid) * grid), pitch]);
+      edit.notes.push(noteOf(rec.from + start, Math.max(grid, Math.round((((up - down) / rec.beat) * 4) / grid) * grid), pitch, level));
       edit.cursor = Math.max(edit.cursor, rec.from + start + grid);
       count++;
     }
@@ -1282,23 +1669,23 @@ function record(on) {
   $("roll").focus();
 }
 
-function keyDown(pitch) {
+function keyDown(pitch, velocity) {
   if (rec.held.has(pitch)) return;
-  rec.held.set(pitch, edit.audio.currentTime);
-  beep(pitch);
+  rec.held.set(pitch, [edit.audio.currentTime, levelOf(velocity)]);
+  beep(pitch, levelOf(velocity));
 }
 
 function keyUp(pitch) {
   const down = rec.held.get(pitch);
   if (!rec.on || down === undefined) return;
   rec.held.delete(pitch);
-  rec.notes.push([down, edit.audio.currentTime, pitch]);
+  rec.notes.push([down[0], edit.audio.currentTime, pitch, down[1]]);
 }
 
 function tidy() {                                           // every note on the chosen note value
   const grid = Number($("snap").value), seen = new Set();
   edit.notes = edit.notes
-    .map(([s, d, p]) => [Math.round(s / grid) * grid, Math.max(grid, Math.round(d / grid) * grid), p])
+    .map(([s, d, p, level]) => noteOf(Math.round(s / grid) * grid, Math.max(grid, Math.round(d / grid) * grid), p, level))
     .filter(([s, , p]) => !seen.has(s + ":" + p) && seen.add(s + ":" + p))
     .sort((a, b) => a[0] - b[0] || a[2] - b[2]);
   edit.sel = -1;
@@ -1348,7 +1735,7 @@ function midiNote() {
   const names = edit.midi ? [...edit.midi.inputs.values()].map((i) => i.name).filter(Boolean) : [];
   $("edit-midi").textContent = (!navigator.requestMIDIAccess ? "This browser gives a page no MIDI keyboard; the computer's keys work."
     : edit.midi === false ? "The MIDI keyboard was not allowed; the computer's keys work."
-      : names.length ? "MIDI keyboard: " + names.join(", ") + "."
+      : names.length ? "MIDI keyboard: " + names.join(", ") + "; how hard a key is struck is kept as loudness."
         : "No MIDI keyboard found; plug one in, or use the computer's keys.") + ` Keys play octave ${edit.octave}.`;
 }
 
@@ -1365,7 +1752,7 @@ async function listenToMidi() {
     for (const input of edit.midi.inputs.values()) {
       input.onmidimessage = (m) => {
         const kind = m.data[0] & 0xf0;
-        if (kind === 0x90 && m.data[2] > 0) playNote(m.data[1]);
+        if (kind === 0x90 && m.data[2] > 0) playNote(m.data[1], m.data[2]);       // with how hard it was struck
         else if (kind === 0x80 || kind === 0x90) keyUp(m.data[1]);       // a key let go: only a recording cares
       };
     }

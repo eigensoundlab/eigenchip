@@ -23,8 +23,75 @@ sys.path.insert(0, "/app")
 import eigenchip
 from eigenchip.app import Session, to_json
 import clio_synth
+import os, shutil
+from eigenchip import soundtrack as _soundtrack
 
 session = Session()
+ROOTS = {"st": "/st", "game": "/game"}                  # a soundtrack being worked on, and a game being looked at
+desk = {"st": None}
+
+def _inside(root, path):
+    parts = [p for p in str(path).split("/") if p]
+    if not parts or any(p in (".", "..") for p in parts):
+        raise ValueError("That is not a file of the folder: " + str(path))
+    return os.path.join(ROOTS[root], *parts)
+
+def _st():
+    if desk["st"] is None:
+        raise ValueError("Open a soundtrack or begin one first.")
+    return desk["st"]
+
+def _stview():
+    _st().write_pool()                                  # music.json is always the pool of what is chosen
+    return to_json(_st().view())
+
+def _soundtrack_call(name, a, blob):
+    if name == "st_clear":
+        shutil.rmtree(ROOTS[a["root"]], ignore_errors=True)
+        os.makedirs(ROOTS[a["root"]])
+        if a["root"] == "st":
+            desk["st"] = None
+        return to_json(True)
+    if name == "st_put":
+        path = _inside(a["root"], a["path"])
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(_bytes(blob))
+        return to_json(True)
+    if name == "st_file":
+        with open(_inside(a["root"], a["path"]), "rb") as f:
+            return f.read()
+    if name == "st_new":
+        shutil.rmtree(ROOTS["st"], ignore_errors=True)
+        desk["st"] = _soundtrack.Soundtrack(ROOTS["st"], create=True, title=a.get("title") or "Soundtrack")
+        return _stview()
+    if name == "st_load":
+        desk["st"] = None
+        if not os.path.isfile(os.path.join(ROOTS["st"], _soundtrack.INDEX)):
+            raise ValueError("That folder is not a soundtrack: it has no soundtrack.json.")
+        desk["st"] = _soundtrack.Soundtrack(ROOTS["st"])
+        return to_json(_st().view())
+    if name == "st_keep":
+        _st().keep(session, a["name"], a.get("version") or None, a.get("title") or None, clio_synth,
+                   a.get("mute") or (), a.get("key") or None, **(a.get("settings") or {}))
+        return _stview()
+    if name == "st_again":
+        _st().again(a["name"], synth=clio_synth)
+        return _stview()
+    if name == "st_choose":
+        _st().choose(a["name"], a["version"])
+        return _stview()
+    if name == "st_remove":
+        _st().remove(a["name"], a.get("version") or None)
+        return _stview()
+    if name == "st_zip":
+        return _st().archive()
+    if name == "st_uses":
+        return to_json(_soundtrack.uses(ROOTS["game"]))
+    if name == "st_into":
+        _path, added, replaced, kept = _st().write_pool(ROOTS["game"], bool(a.get("replace")))
+        return to_json({"added": added, "replaced": replaced, "kept": kept})
+    raise ValueError("unknown command " + name)
 
 def _progress(fraction, text):
     js_progress(float(fraction), str(text))
@@ -34,6 +101,8 @@ def _bytes(blob):
 
 def _call(name, payload, blob):
     a = json.loads(payload)
+    if name.startswith("st_"):
+        return _soundtrack_call(name, a, blob)
     if name == "open_midi":
         return to_json(session.open_midi(_bytes(blob), a.get("title", ""), a.get("truth")))
     if name == "open_audio":

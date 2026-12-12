@@ -208,6 +208,41 @@
       <p class="hint">Scores run from 0 to 1 and compare notes, not sound. Choose a row to hear that arranger.</p>
     </div>
   </section>
+  <section class="soundtrack" id="soundtrack" aria-labelledby="st-h">
+    <h2 id="st-h">Soundtrack</h2>
+    <p class="hint">A folder of pieces: each keeps its source beside the versions made of it. Its <code>music.json</code> holds the chosen version of every piece - the pool a <a href="https://github.com/eryxgames/CLIo">CLIo</a> game takes its songs from.</p>
+    <p class="st-row">
+      <button type="button" class="quiet" id="st-folder" title="Open a soundtrack folder. Where the browser allows it (Chrome, Edge), an empty folder becomes a new soundtrack, and every change is written into the folder as you go.">Open a folder</button>
+      <button type="button" class="quiet" id="st-new" title="A new soundtrack kept in this page; download it as a zip to keep it.">Begin a new one</button>
+      <button type="button" class="quiet" id="st-zip" hidden>Download it (.zip)</button>
+      <button type="button" class="quiet" id="st-pool" hidden title="The pool alone: the chosen version of every piece, as CLIo reads it.">music.json</button>
+      <input type="file" id="st-input" hidden webkitdirectory multiple>
+      <span class="hint" id="st-where" role="status" aria-live="polite">None open.</span>
+    </p>
+    <p class="st-row" id="st-keep-row" hidden>
+      <label>Keep what is playing as <input type="text" id="st-name" spellcheck="false" autocapitalize="off" placeholder="name" aria-describedby="st-keep-hint"></label>
+      <label>version <input type="text" id="st-version" spellcheck="false" autocapitalize="off" placeholder="by its style"></label>
+      <button type="button" class="go" id="st-keep">Keep this version</button>
+      <span class="hint" id="st-keep-hint">The name is the song's name in <code>music.json</code>: small letters, digits and _. Voices switched off are left out.</span>
+    </p>
+    <div id="st-list"></div>
+    <ul class="st-problems" id="st-problems" hidden></ul>
+    <h3>A game's music</h3>
+    <p class="st-row">
+      <button type="button" class="quiet" id="st-game" title="Choose the folder of a CLIo game to see every song with the places that play it. Nothing is changed.">Look at a game's folder</button>
+      <button type="button" class="quiet" id="st-into" hidden title="Add the songs of the pool to this game's music.json. No other file of the game is touched; which song a scene plays is set in CLIo's editor.">Add the pool to this game</button>
+      <label id="st-replace-box" hidden title="Without this, songs the game already has under the same name are left as they are."><input type="checkbox" id="st-replace"> also replace its songs of the same name</label>
+      <input type="file" id="st-game-input" hidden webkitdirectory multiple>
+      <span class="hint" id="st-game-where" role="status" aria-live="polite"></span>
+    </p>
+    <div class="table-wrap" id="st-game-view" hidden>
+      <table class="plain">
+        <thead><tr><th scope="col">Song</th><th scope="col">Length</th><th scope="col">Played in</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <ul class="st-problems" id="st-game-problems" hidden></ul>
+  </section>
 </main>
 
 <footer>

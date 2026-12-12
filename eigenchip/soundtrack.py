@@ -199,35 +199,83 @@ class Soundtrack:
             session.score.title = session.score.title or entry["title"]
         return session
 
-    def render(self, name, version=None, wav=True, clio_home=None, **settings):
+    def render(self, name, version=None, wav=True, clio_home=None, synth=None, mute=(), **settings):
         """Make a version of a piece and keep it beside the source: the CLIo song, and its sound when
-        CLIo's synthesizer is at hand.  ``settings`` are those of ``Session.arrange`` (arranger, voices,
-        style, chords, form, ending, key, lead, chip...).  A tune is expanded unless another arranger is
-        named.  ``version`` names it; left out, the style or the arranger does."""
-        unknown = [k for k in settings if k not in SETTINGS]
-        if unknown:
-            raise ValueError("Unknown setting: %s. Known: %s" % (", ".join(unknown), ", ".join(SETTINGS)))
-        entry = self._song(name)
+        CLIo's synthesizer is at hand (``synth``, or found as ``synthesizer`` finds it).  ``settings`` are
+        those of ``Session.arrange`` (arranger, voices, style, chords, form, ending, key, lead, chip...).
+        A tune is expanded unless another arranger is named; the voices named in ``mute`` are left out.  ``version`` names it; left out, the style
+        or the arranger does."""
+        self._known(settings)
+        self._song(name)
         session = self._open(name)
         settings = {k: v for k, v in settings.items() if v not in (None, "", False)}
         if session.tune:
             settings.setdefault("arranger", "expand")
         view = session.arrange(**settings)
-        made = view["arranger"]
-        if made == "expand":
-            made = "-".join([view.get("style") or "plain"] + (["chip"] if settings.get("chip") else [])
-                            + ([settings["lead"]] if settings.get("lead") else []))
-        version = slug(version or made)
+        song = json.loads(session.song_json(mute)) if mute else session.song
+        return self._store(name, version or self._named(view, settings), song, settings, view.get("key"),
+                           (synth or synthesizer(clio_home)) if wav else None, mute)
+
+    def keep(self, session, name, version=None, title=None, synth=None, mute=(), found_key=None, **settings):
+        """Keep what a ``Session`` holds - the page's way in: its source becomes the piece ``name`` (a tune
+        as text, anything else as the notes that were read or heard, a MIDI file), and the song it has
+        arranged becomes a version, exactly as it is, without the voices named in ``mute``.  ``settings``
+        are those it was arranged with, so that it can be made again; ``found_key`` is the key it was found
+        to be in.  A piece that is there keeps its
+        other versions; its source is replaced only when it differs."""
+        self._known(settings)
+        if session.song is None:
+            raise ValueError("Arrange the piece first.")
+        settings = {k: v for k, v in settings.items() if v not in (None, "", False)}
+        title = title or self.data["songs"].get(name, {}).get("title") or session.score.title
+        scratch = os.path.join(self.path, ".keep.tune" if session.tune else ".keep.mid")
+        try:
+            if session.tune:
+                with open(scratch, "w", encoding="utf-8") as f:
+                    f.write(session._tune_text().strip() + "\n")
+            else:
+                with open(scratch, "wb") as f:
+                    f.write(session.midi_bytes())
+            old = self.data["songs"].get(name)
+            same = (old and old["source"] == "source" + os.path.splitext(scratch)[1]
+                    and os.path.isfile(self.source(name)) and _digest(self.source(name)) == _digest(scratch))
+            if not same:
+                self.add(name, file=scratch, title=title, tempo=session.written.tempo if session.tune else None,
+                         meter=session.written.meter if session.tune else None)
+        finally:
+            if os.path.isfile(scratch):
+                os.remove(scratch)
+        view = {"arranger": settings.get("arranger", "roles-arp"), "style": settings.get("style")}
+        song = json.loads(session.song_json(mute)) if mute else session.song
+        return self._store(name, version or self._named(view, settings), song, settings, found_key, synth, mute)
+
+    @staticmethod
+    def _known(settings):
+        unknown = [k for k in settings if k not in SETTINGS]
+        if unknown:
+            raise ValueError("Unknown setting: %s. Known: %s" % (", ".join(unknown), ", ".join(SETTINGS)))
+
+    @staticmethod
+    def _named(view, settings):
+        if view["arranger"] != "expand":
+            return view["arranger"]
+        return "-".join([view.get("style") or "plain"] + (["chip"] if settings.get("chip") else [])
+                        + ([settings["lead"]] if settings.get("lead") else []))
+
+    def _store(self, name, version, song, settings, key, synth, mute=()):
+        entry = self._song(name)
+        version = slug(version)
         if version == "source":
             raise ValueError("A version cannot be called 'source'.")
-        song = dict(session.song, title=entry["title"])
+        song = dict(song, title=entry["title"])
         base = os.path.join(self.folder(name), version)
         with open(base + ".json", "w", encoding="utf-8") as f:
             f.write(clio.dumps(song))
         facts = {"settings": settings, "source": _digest(self.source(name)), "eigenchip": __version__,
-                 "seconds": round(seconds(song), 1), "tempo": song.get("tempo"), "key": view.get("key"),
+                 "seconds": round(seconds(song), 1), "tempo": song.get("tempo"), "key": key,
                  "voices": list(song["instruments"]), "needs": song.get("needs"), "wav": False}
-        synth = synthesizer(clio_home) if wav else None
+        if mute:
+            facts["mute"] = sorted(mute)                    # voices left out: left out again when it is made again
         if synth is not None:
             synth.write_wav(base + ".wav", synth.render_song(song))
             facts["wav"] = True
@@ -238,13 +286,14 @@ class Soundtrack:
         self._save()
         return version, facts
 
-    def again(self, name, wav=True, clio_home=None):
+    def again(self, name, wav=True, clio_home=None, synth=None):
         """Make every version of a piece again as it was made before: after its source has changed, or
         with a newer eigenchip.  Returns the names of the versions."""
         versions = dict(self._song(name)["versions"])
         for version, facts in versions.items():
             try:
-                self.render(name, version, wav=wav, clio_home=clio_home, **facts.get("settings", {}))
+                self.render(name, version, wav=wav, clio_home=clio_home, synth=synth, mute=facts.get("mute") or (),
+                            **facts.get("settings", {}))
             except ValueError as err:
                 raise ValueError("%s/%s cannot be made again as it was: %s" % (name, version, err))
         return list(versions)
@@ -270,8 +319,10 @@ class Soundtrack:
     # the whole
     # ------------------------------------------------------------------ #
     def overview(self):
-        """A row for every piece: name, title, source, chosen, and its versions with their facts."""
+        """A row for every piece: name, title, source, chosen, the tempo and meter given with a tune, and its
+        versions with their facts."""
         return [{"name": name, "title": entry["title"], "source": entry["source"], "chosen": entry.get("chosen"),
+                 "tempo": entry.get("tempo"), "meter": entry.get("meter"),
                  "versions": [dict(facts, version=v) for v, facts in entry["versions"].items()]}
                 for name, entry in self.data["songs"].items()]
 
@@ -297,6 +348,33 @@ class Soundtrack:
                     for problem in clio.validate(json.load(f)):
                         out.append("%s/%s: %s" % (name, version, problem))
         return out
+
+    def files(self):
+        """``{path: digest}`` of every file of the soundtrack, paths with ``/`` from its folder."""
+        out = {}
+        for top in (INDEX, POOL):
+            if os.path.isfile(os.path.join(self.path, top)):
+                out[top] = _digest(os.path.join(self.path, top))
+        for where, _dirs, names in os.walk(os.path.join(self.path, "songs")):
+            for name in names:
+                full = os.path.join(where, name)
+                out[os.path.relpath(full, self.path).replace(os.sep, "/")] = _digest(full)
+        return dict(sorted(out.items()))
+
+    def archive(self):
+        """The whole soundtrack as the bytes of a zip file, in a folder named after it."""
+        import io
+        import zipfile
+        top, blob = slug(self.data.get("title") or "soundtrack"), io.BytesIO()
+        with zipfile.ZipFile(blob, "w", zipfile.ZIP_DEFLATED) as z:
+            for path in self.files():
+                z.write(os.path.join(self.path, path), top + "/" + path)
+        return blob.getvalue()
+
+    def view(self):
+        """Everything a page shows: title, pieces with their versions, what is out of order, the files."""
+        return {"title": self.data.get("title", ""), "pieces": self.overview(), "problems": self.problems(),
+                "files": self.files()}
 
     def pool(self):
         """``{name: song}`` with the chosen version of every piece that has one: the content of music.json."""

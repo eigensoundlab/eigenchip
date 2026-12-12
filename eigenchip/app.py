@@ -322,15 +322,17 @@ class Session:
     def _form(self, grid):
         """For a tune of the user's own: the tune as written and how its parts are played, for the page.
 
-        ``written``: its notes ``[start, length, pitch]`` in beats; ``sections``: the bars (from 0) at which a part
+        ``written``: its notes ``[start, length, pitch]`` in beats, with a fourth item where a note is louder or
+        softer than usual (0 to 9); ``sections``: the bars (from 0) at which a part
         begins; ``form``: ``"A A B A"``; ``parts``: ``[name, start, start as written, length]`` in steps, one for
         each part played."""
         if not getattr(self, "tune", False):
             return {"written": None, "sections": None, "form": None, "parts": None, "longer": None, "plan": None}
-        from .readers.tune import bar_beats, parts_of
+        from .readers.tune import LEVEL, bar_beats, level_of, parts_of
         spb, bar = grid.steps_per_beat, bar_beats(self.written.meter)
         return {
-            "written": [[n.start, n.dur, n.pitch] for n in self.written.notes],
+            "written": [[n.start, n.dur, n.pitch] + ([] if level_of(n.vel) == LEVEL else [level_of(n.vel)])
+                        for n in self.written.notes],
             "sections": [int(round(start / bar)) for _name, start, _beats in parts_of(self.written)],
             "form": self.score.info.get("form"), "longer": self.score.info.get("longer"),
             "plan": list(self.score.info.get("plan") or []),
