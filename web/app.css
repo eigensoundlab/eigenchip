@@ -229,3 +229,12 @@ table.plain th, table.plain td { text-align: left; white-space: normal; vertical
 table.plain td:nth-child(2) { white-space: nowrap; }
 table.plain td.none { color: var(--ink-2); }
 .hint.bad { color: var(--bad); font-weight: 600; }
+
+/* the keys that play notes, as a small keyboard above the roll */
+.keys { position: relative; display: inline-flex; flex: none; height: 4rem; --w: 2.25rem; }
+.keys button { all: unset; box-sizing: border-box; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 0.1rem; touch-action: none; user-select: none; }
+.keys .white { width: var(--w); height: 100%; padding-bottom: 0.2rem; background: #e8ecf2; color: #10151f; border: 1px solid #10151f; border-radius: 0 0 4px 4px; }
+.keys .black { position: absolute; top: 0; left: calc(var(--at) * var(--w) - 0.7rem); width: 1.4rem; height: 58%; padding-bottom: 0.15rem; background: #10151f; color: #e8ecf2; border: 1px solid #5a6474; border-top: 0; border-radius: 0 0 3px 3px; z-index: 1; }
+.keys kbd { border: 0; padding: 0; font: 700 0.72rem ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.keys small { font-size: 0.6rem; opacity: 0.65; line-height: 1; }
+.keys button.down, .keys button.lit { background: var(--go); color: var(--key-ink); }

@@ -37,6 +37,12 @@ Soundtracks: a source kept with everything made of it, and a pool of songs for a
   note: paler on the roll when softer, written as `c4@3` in the tune's text, and softer
   in the song. Stepping in notes and recording in time both keep it; the computer's keys
   give the usual level. (`read_notes` takes a fourth item, `write_tune` writes `@`.)
+- **Play a tune.** Playing on the keys was hidden behind "Edit the tune on the roll".
+  A *Play a tune* button beside "Write a tune" (and *Play it on a keyboard* beside
+  "Hum it instead") opens the roll empty and ready; a tune of your own that is there is
+  kept and played on after. A small keyboard above the roll shows which key is which
+  note, lights with the keys, and can be clicked or touched - also while recording in
+  time.
 - A version made without some voices (`mute`) is made again without them.
 - Cite all versions by DOI 10.5281/zenodo.25108305 (README, `CITATION.cff`).
 

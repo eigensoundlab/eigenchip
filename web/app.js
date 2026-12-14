@@ -1330,6 +1330,8 @@ $("write").addEventListener("click", () => {
   if (!panel.hidden) $("tune").focus();
 });
 $("tune-use").addEventListener("click", useTune);
+$("play-in").addEventListener("click", playIn);
+$("play-in-2").addEventListener("click", playIn);
 $("style").addEventListener("change", styleChanged);
 $("form").addEventListener("change", () => { state.form = $("form").value.trim() || null; convert(true); });
 $("form").addEventListener("keydown", (e) => { if (e.key === "Enter") $("form").blur(); });
@@ -1481,8 +1483,58 @@ function setEditing(on, heard) {                            // ``heard``: notes 
   $("write").setAttribute("aria-expanded", "true");
   if (!state.view) { state.view = blankView(); $("empty").hidden = true; }
   listenToMidi();
+  drawKeys();
   if ((heard || !own) && edit.notes.length) commit(true); else draw();
   $("roll").focus();
+}
+
+// the keys that play, drawn as a small keyboard: it shows which key is which note, and can be clicked
+function drawKeys() {
+  const box = $("piano"), names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B", "C"];
+  box.textContent = "";
+  let white = 0;
+  for (const [key, step] of Object.entries(KEY_PITCH).sort((a, b) => a[1] - b[1])) {
+    const black = names[step].length > 1, b = document.createElement("button");
+    b.type = "button";
+    b.className = black ? "black" : "white";
+    b.dataset.step = String(step);
+    b.tabIndex = -1;                                        // the roll keeps the focus: the computer's keys go on working
+    b.style.setProperty("--at", String(black ? white : white++));
+    b.setAttribute("aria-label", `${names[step]}${edit.octave + (step === 12 ? 1 : 0)}, the key ${key.toUpperCase()}`);
+    b.append(Object.assign(document.createElement("kbd"), { textContent: key.toUpperCase() }));
+    if (!black) b.append(Object.assign(document.createElement("small"), { textContent: names[step] + (step % 12 === 0 ? edit.octave + step / 12 : "") }));
+    const pitch = () => 12 * (edit.octave + 1) + step;
+    b.addEventListener("pointerdown", (e) => { e.preventDefault(); b.classList.add("down"); b.dataset.pitch = String(pitch()); playNote(pitch()); });
+    const up = () => { if (!b.classList.contains("down")) return; b.classList.remove("down"); if (rec.on) keyUp(Number(b.dataset.pitch)); $("roll").focus(); };
+    b.addEventListener("pointerup", up);
+    b.addEventListener("pointerleave", up);
+    box.append(b);
+  }
+}
+
+function lightKey(pitch, on) {                              // the drawn key goes down with the real one
+  const b = $("piano").querySelector(`button[data-step="${pitch - 12 * (edit.octave + 1)}"]`);
+  if (b) b.classList.toggle("lit", on);
+}
+
+function playIn() {                                         // "Play a tune": the roll, ready to be played on
+  if (state.busy) return status("Still working on the last piece. Try again in a moment.");
+  if (hum.rec) toggleHum();
+  record(false);
+  const own = !!(state.source && state.source.tune);
+  if (!edit.on || !own) {
+    if (!own) {                                             // nothing of one's own yet: an empty roll, not another piece's lead
+      stop();
+      state.view = blankView();
+      $("empty").hidden = true;
+    }
+    setEditing(true, own ? undefined : []);
+  }
+  $("editbar").scrollIntoView({ block: "start" });
+  $("roll").focus();
+  status(own && edit.notes.length
+    ? "Your tune is on the roll: what you play is written after it. “Clear the tune” begins anew."
+    : "Play: every key writes a note. “Record in time” writes what you play with its rhythm.");
 }
 
 // ---------------------------------------------------------------------- humming a tune in
@@ -1705,8 +1757,12 @@ function setTheme(theme, keep) {
 function editKey(e) {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-  if (key in KEY_PITCH) { e.preventDefault(); if (!e.repeat) playNote(12 * (edit.octave + 1) + KEY_PITCH[key]); return; }
-  if (key === "z" || key === "x") { edit.octave = Math.max(1, Math.min(7, edit.octave + (key === "x" ? 1 : -1))); midiNote(); return; }
+  if (key in KEY_PITCH) {
+    e.preventDefault();
+    if (!e.repeat) { lightKey(12 * (edit.octave + 1) + KEY_PITCH[key], true); playNote(12 * (edit.octave + 1) + KEY_PITCH[key]); }
+    return;
+  }
+  if (key === "z" || key === "x") { edit.octave = Math.max(1, Math.min(7, edit.octave + (key === "x" ? 1 : -1))); midiNote(); drawKeys(); return; }
   if (key === "." || key === "0") { e.preventDefault(); edit.cursor += edit.length; edit.sel = -1; return draw(); }
   if (key === "ArrowRight" || key === "ArrowLeft") {
     e.preventDefault();
@@ -1767,6 +1823,7 @@ $("rec").addEventListener("click", () => record(!rec.on));
 $("edit-tidy").addEventListener("click", tidy);
 $("roll").addEventListener("keyup", (e) => {
   const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  if (key in KEY_PITCH) lightKey(12 * (edit.octave + 1) + KEY_PITCH[key], false);
   if (rec.on && key in KEY_PITCH) keyUp(12 * (edit.octave + 1) + KEY_PITCH[key]);
 });
 setTheme(document.documentElement.dataset.theme || "light", false);
