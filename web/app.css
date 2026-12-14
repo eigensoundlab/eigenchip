@@ -238,3 +238,8 @@ table.plain td.none { color: var(--ink-2); }
 .keys kbd { border: 0; padding: 0; font: 700 0.72rem ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .keys small { font-size: 0.6rem; opacity: 0.65; line-height: 1; }
 .keys button.down, .keys button.lit { background: var(--go); color: var(--key-ink); }
+
+/* a part of the piece made into a piece of its own */
+.editbar .cut { display: inline-flex; flex-wrap: wrap; gap: 0.3rem 0.5rem; align-items: center; margin-left: auto; }
+.editbar .cut[hidden] { display: none; }
+.editbar .cut input { width: 3.6rem; color: var(--screen-ink); background: transparent; border: 1px solid var(--screen-dim); border-radius: 6px; padding: 0.25rem 0.4rem; font: inherit; text-align: right; }

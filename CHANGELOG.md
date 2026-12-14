@@ -43,6 +43,11 @@ Soundtracks: a source kept with everything made of it, and a pool of songs for a
   kept and played on after. A small keyboard above the roll shows which key is which
   note, lights with the keys, and can be clicked or touched - also while recording in
   time.
+- **A track of chosen bars.** Above the roll: *Bars 9 to 12 - Make a track of these
+  bars*. The tune of those bars (the lead as it plays, or the notes on the roll while
+  editing) becomes a tune of its own, the other voices are written anew to it, and it
+  is made long by arrangement - an introduction without the tune, a quiet part, a lift
+  at the end. The chosen bars are marked on the roll's ruler.
 - A version made without some voices (`mute`) is made again without them.
 - Cite all versions by DOI 10.5281/zenodo.25108305 (README, `CITATION.cff`).
 

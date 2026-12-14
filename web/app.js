@@ -533,6 +533,10 @@ const pct = (x) => Math.round(x * 100) + "%";
 
 function show() {
   const v = state.view, f = state.facts;
+  const bars = Math.max(1, Math.ceil(v.steps / v.steps_per_bar));
+  $("cut-from").max = $("cut-to").max = String(bars);
+  if (Number($("cut-to").value) > bars) $("cut-to").value = String(bars);
+  if (Number($("cut-from").value) > bars) $("cut-from").value = "1";
   $("st-keep-row").hidden = !st.open;
   $("empty").hidden = true;
   $("legend").hidden = false;
@@ -665,6 +669,7 @@ function sized(canvas, w, h) {
 function draw() {
   const v = state.view;
   if (!v) return;
+  $("cut").hidden = !(v.steps || (edit.on && edit.notes.length));
   let lo = v.pitch_range[0] - 2, hi = v.pitch_range[1] + 2;
   const folded = folding();                                 // editing a tune with a form: the roll shows it as written
   const steps = folded ? Math.max(editSteps(), ...folded.map(([, , ws, len]) => ws + len)) : edit.on ? Math.max(v.steps, editSteps()) : v.steps;
@@ -712,6 +717,13 @@ function draw() {
     c.fillRect(Math.round(s * px), bar ? 4 : axisH, 1, H);
     const n = s / v.steps_per_bar;
     if (bar && n % everyBar === 0 && s < steps) { c.fillStyle = css("--screen-dim"); c.fillText(String(n + 1), s * px + 4, 15); }
+  }
+  const cut = cutBars();                                    // the bars a track would be made of
+  if (cut && !$("cut").hidden) {
+    c.fillStyle = "rgba(255, 209, 26, 0.2)";
+    c.fillRect(cut[0] * v.steps_per_bar * px, 0, (cut[1] - cut[0]) * v.steps_per_bar * px, axisH);
+    c.fillStyle = css("--go");
+    c.fillRect(cut[0] * v.steps_per_bar * px, axisH - 2, (cut[1] - cut[0]) * v.steps_per_bar * px, 2);
   }
   // the parts of a tune: as written while it is edited, as played otherwise
   const marks = edit.on ? (edit.sections.length ? [0, ...edit.sections].map((bar, i) => [String.fromCharCode(65 + i), bar * v.steps_per_bar]) : [])
@@ -1331,6 +1343,8 @@ $("write").addEventListener("click", () => {
 });
 $("tune-use").addEventListener("click", useTune);
 $("play-in").addEventListener("click", playIn);
+$("cut-go").addEventListener("click", trackOfBars);
+for (const id of ["cut-from", "cut-to"]) $(id).addEventListener("input", draw);
 $("play-in-2").addEventListener("click", playIn);
 $("style").addEventListener("change", styleChanged);
 $("form").addEventListener("change", () => { state.form = $("form").value.trim() || null; convert(true); });
@@ -1515,6 +1529,55 @@ function drawKeys() {
 function lightKey(pitch, on) {                              // the drawn key goes down with the real one
   const b = $("piano").querySelector(`button[data-step="${pitch - 12 * (edit.octave + 1)}"]`);
   if (b) b.classList.toggle("lit", on);
+}
+
+// ---------------------------------------------------------------------- a part of the piece, made into a piece
+function cutBars() {                                        // [first bar, bar after the last], counted from 0; null if they make no sense
+  const v = state.view, from = Math.round(Number($("cut-from").value)), to = Math.round(Number($("cut-to").value));
+  if (!v || !v.steps_per_bar) return null;
+  const bars = Math.max(1, Math.ceil(Math.max(v.steps, edit.on ? editSteps() : 0) / v.steps_per_bar));
+  return from >= 1 && to >= from && from <= bars ? [from - 1, Math.min(to, bars)] : null;
+}
+
+async function trackOfBars() {
+  if (state.busy) return status("Still working on the last piece. Try again in a moment.");
+  if (!state.engine) return status("The engine is still starting. Try again in a moment.");
+  const v = state.view, cut = cutBars();
+  if (!v || !v.steps) return status("Open or write a piece first.", true);
+  if (!cut) return status("Say which bars: the first and the last, as numbered on the roll.", true);
+  const k = 4 / v.steps_per_beat, bar = v.steps_per_bar * k;          // in quarter beats, as the roll is edited
+  const lead = edit.on ? edit.notes
+    : ((v.voices.find((x) => x.role === "lead") || v.voices[0] || {}).notes || []).map(([s, d, p]) => [Math.round(s * k), Math.max(1, Math.round(d * k)), p]);
+  const a = cut[0] * bar, b = cut[1] * bar;
+  const picked = lead.filter((n) => n[0] >= a && n[0] < b)
+    .map((n) => noteOf((n[0] - a) / 4, Math.min(n[1], b - n[0]) / 4, n[2], n[3])).sort((x, y) => x[0] - y[0] || x[2] - y[2]);
+  const said = cut[1] - cut[0] === 1 ? `bar ${cut[0] + 1}` : `bars ${cut[0] + 1} to ${cut[1]}`;
+  if (!picked.length) return status(`The tune has no notes in ${said}.`, true);
+  const tempo = Math.round(v.tempo), meter = v.meter, title = v.title;
+  record(false);
+  if (edit.on) setEditing(false);
+  $("tune-tempo").value = String(tempo);
+  if ([...$("tune-meter").options].some((o) => o.value === meter.join("/"))) $("tune-meter").value = meter.join("/");
+  state.source = { id: "tune:" + JSON.stringify([picked, [], tempo, meter]), name: "A tune", tune: { notes: picked, sections: [], tempo, meter }, midi: true };
+  state.form = null;
+  state.key = "";
+  $("ending").checked = false;
+  $("example").value = "";
+  $("arranger").value = "expand";
+  if (Number($("voices").value) < 4) $("voices").value = "4";
+  $("chosen").textContent = `The tune of ${said} of ${title}, made into a piece of its own. Change the style, the form and the chords below.`;
+  $("sketch").hidden = false;
+  $("write").setAttribute("aria-expanded", "true");
+  sourceChanged();
+  await convert(false);
+  if (!state.view || !state.view.longer || state.stopped) return;
+  state.form = state.view.longer;                           // ... and long by arrangement
+  $("ending").checked = true;
+  state.after = `A track of ${said}: ${state.view.longer}. Choose a style; the form can be changed below.`;
+  await convert(true);
+  $("cut-from").value = "1";
+  $("cut-to").value = String(Math.max(1, Math.ceil(state.view.steps / state.view.steps_per_bar)));
+  draw();
 }
 
 function playIn() {                                         // "Play a tune": the roll, ready to be played on

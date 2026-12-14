@@ -157,6 +157,11 @@
         <span class="hint" id="edit-midi"></span>
         <span class="hint">Click adds a note, dragging moves it, its right end lengthens it, a double click removes it. A double click on a bar number begins a new part of the tune there (B, C…), or joins it to the part before. Keys <kbd>A</kbd> to <kbd>K</kbd> play C to C (<kbd>W</kbd> <kbd>E</kbd> <kbd>T</kbd> <kbd>Y</kbd> <kbd>U</kbd> the black keys, <kbd>Z</kbd> <kbd>X</kbd> the octave), <kbd>.</kbd> is a rest, <kbd>Backspace</kbd> takes the last note back.</span>
       </span>
+      <span class="cut" id="cut" hidden title="Take the tune of these bars alone and make a whole piece of it: the other voices are written anew to it, and it is made long by arrangement - an introduction, a quiet part, a lift at the end. The bars are marked on the roll.">
+        <label>Bars <input type="number" id="cut-from" min="1" value="1" inputmode="numeric" aria-label="From bar"></label>
+        <label>to <input type="number" id="cut-to" min="1" value="4" inputmode="numeric" aria-label="To bar"></label>
+        <button type="button" id="cut-go" class="quiet">Make a track of these bars</button>
+      </span>
     </div>
     <div class="roll" id="roll" tabindex="0" aria-label="Piano roll. Click to move the playhead.">
       <canvas id="keys" aria-hidden="true" hidden></canvas>

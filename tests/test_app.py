@@ -363,7 +363,7 @@ class PageTests(unittest.TestCase):
             cff = f.read()
         self.assertEqual(re.findall(r"(?m)^version: (.+)$", cff), [__version__])
         # the soundtrack: its controls are in the page, and the engine knows its commands
-        for control in ("play-in", "play-in-2", "piano"):                               # playing a tune in is in plain sight
+        for control in ("play-in", "play-in-2", "piano", "cut", "cut-from", "cut-to", "cut-go"):                               # playing a tune in is in plain sight
             self.assertIn('id="%s"' % control, html)
         self.assertEqual(html.count('id="keys"'), 1)                                    # the roll's own; the small keyboard is "piano"
         for control in ("st-folder", "st-new", "st-zip", "st-pool", "st-keep", "st-name", "st-version", "st-list",
